@@ -125,16 +125,22 @@ export function KycPage() {
     queryFn: () => kycApi.list({ kyc_status: status, page: 1, limit: 50 }),
   });
   const review = useMutation({
-    mutationFn: () =>
-      kycApi.review(selected!.id, {
+    mutationFn: async (): Promise<void> => {
+      if (selected!.source === "user") {
+        await kycApi.reviewUser(selected!.user_id, action);
+        return;
+      }
+      await kycApi.review(selected!.id, {
         action,
         rejection_reason: action === "reject" ? reason : undefined,
         reviewer_id: user?.id || "admin",
-      }),
+      });
+    },
     onSuccess: async () => {
       setSelected(null);
       setReason("");
       await client.invalidateQueries({ queryKey: ["kyc"] });
+      await client.invalidateQueries({ queryKey: ["users"] });
     },
   });
 
@@ -196,16 +202,16 @@ export function KycPage() {
                     </Typography>
                   </TableCell>
                   <TableCell>
-                    {item.city}, {item.country}
+                    {[item.city, item.country].filter(Boolean).join(", ") || "Not provided"}
                   </TableCell>
                   <TableCell>
-                    {item.id_type}
+                    {item.id_type || (item.source === "user" ? "No submission yet" : "Not provided")}
                     <Typography variant="caption" display="block">
-                      {maskId(item.id_number)}
+                      {item.id_number ? maskId(item.id_number) : "—"}
                     </Typography>
                   </TableCell>
                   <TableCell>
-                    {new Date(item.submitted_at).toLocaleString()}
+                    {item.submitted_at ? new Date(item.submitted_at).toLocaleString() : "—"}
                   </TableCell>
                   <TableCell>
                     <StatusChip status={item.status.toUpperCase()} />
@@ -276,8 +282,12 @@ export function KycPage() {
                   <DetailField label="ID number" value={selected.id_number} />
                   <DetailField label="ID expiry" value={selected.id_expiry} />
                   <DetailField
-                    label="Submitted"
-                    value={new Date(selected.submitted_at).toLocaleString()}
+                    label={selected.source === "user" ? "Registered" : "Submitted"}
+                    value={
+                      selected.submitted_at
+                        ? new Date(selected.submitted_at).toLocaleString()
+                        : undefined
+                    }
                   />
                   {selected.reviewed_by ? (
                     <DetailField
@@ -337,9 +347,10 @@ export function KycPage() {
                 <Typography variant="h6" sx={{ mb: 2 }}>
                   Review decision
                 </Typography>
-                <Alert severity="warning" sx={{ mb: 2 }}>
-                  Approval or rejection is recorded as an authorized workflow
-                  decision.
+                <Alert severity={selected.source === "user" ? "info" : "warning"} sx={{ mb: 2 }}>
+                  {selected.source === "user"
+                    ? "This user has not submitted KYC documents yet. Confirming will update their account KYC status directly."
+                    : "Approval or rejection is recorded as an authorized workflow decision."}
                 </Alert>
                 <TextField
                   select
